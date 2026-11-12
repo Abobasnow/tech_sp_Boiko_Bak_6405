@@ -30,10 +30,6 @@ def main() -> None:
             views = crud.count_views(db, p.id)
             print(f"  #{p.id} [{tag}] {p.title!r} | автор: {author} | просмотров: {views}")
 
-        line("Статьи с тегом 'Анонсы'")
-        ann = crud.get_tag_by_name(db, "Анонсы")
-        for p in crud.list_posts_by_tag(db, ann.id):
-            print(f"  #{p.id} {p.title}")
 
         line("Поиск по подстроке 'квиз'")
         for p in crud.search_posts(db, "квиз"):
@@ -44,9 +40,6 @@ def main() -> None:
         for sub in crud.list_user_subscriptions(db, u1.id):
             print(f"  → {sub.tag.name}")
 
-        line("Подписчики тега 'Анонсы'")
-        for user in crud.list_tag_subscribers(db, ann.id):
-            print(f"  → {user.nickname}")
 
         line("Библиотека Ивана")
         for p in crud.list_user_library(db, u1.id):

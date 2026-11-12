@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:16
+    platform: linux/amd64
+    environment:
+      POSTGRES_USER: sno
+      POSTGRES_PASSWORD: sno_pass
+      POSTGRES_DB: sno_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sno -d sno_db"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://sno:sno_pass@db:5432/sno_db
+      SECRET_KEY: ${SECRET_KEY}
+      JWT_ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: "120"
+    expose:
+      - "8000"
+    ports:
+      - "8000:8000"
+
+  nginx:
+    image: nginx:1.27
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./static:/usr/share/nginx/html/static:ro
+      - ./static/index.html:/usr/share/nginx/html/index.html:ro
+
+volumes:
+  pgdata:
