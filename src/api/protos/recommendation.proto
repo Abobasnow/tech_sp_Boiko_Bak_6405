@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package recommendation;
+
+message RecommendationRequest {
+    int32 user_id = 1;
+}
+
+message Article {
+    int32 id = 1;
+    string title = 2;
+    string tag = 3;
+}
+
+message RecommendationResponse {
+    repeated Article articles = 1; 
+}
+
+service RecommendationService {
+    rpc GetRecommendations (RecommendationRequest) returns (RecommendationResponse);
+}

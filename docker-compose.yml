@@ -1,7 +1,6 @@
 services:
   db:
     image: postgres:16
-    platform: linux/amd64
     environment:
       POSTGRES_USER: sno
       POSTGRES_PASSWORD: sno_pass
@@ -20,15 +19,43 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      grpc_service:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
     environment:
       DATABASE_URL: postgresql+psycopg2://sno:sno_pass@db:5432/sno_db
-      SECRET_KEY: ${SECRET_KEY}
+      SECRET_KEY: dev-secret-key-change-me-in-production
       JWT_ALGORITHM: HS256
       ACCESS_TOKEN_EXPIRE_MINUTES: "120"
+      GRPC_HOST: grpc_service
+      GRPC_PORT: "50051"
     expose:
       - "8000"
     ports:
       - "8000:8000"
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    platform: linux/amd64
+    ports:
+      - "5672:5672"   # Порт для подключения кодов (Python)
+      - "15672:15672" # Веб-интерфейс для админа RabbitMQ
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+
+  notification_service:
+    build: ./notification_service
+    depends_on:
+      - rabbitmq
+    ports:
+      - "8001:8001" # Порт для WebSocket подключений
+
+  grpc_service:
+    build: ./grpc_service
+    container_name: sno_grpc
+    restart: unless-stopped
 
   nginx:
     image: nginx:1.27
@@ -40,6 +67,7 @@ services:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./static:/usr/share/nginx/html/static:ro
       - ./static/index.html:/usr/share/nginx/html/index.html:ro
+
 
 volumes:
   pgdata:

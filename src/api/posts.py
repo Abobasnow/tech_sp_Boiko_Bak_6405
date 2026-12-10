@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, BackgroundTasks
+from src.rabbitmq import publish_new_post_event
 
 from src import crud
 from src.dependencies import CurrentAdmin, CurrentUser, DbSession
@@ -30,8 +31,18 @@ def get_post(post_id: int, db: DbSession):
 
 
 @router.post("", response_model=PostRead, status_code=201)
-def create_post(data: PostCreate, admin: CurrentAdmin, db: DbSession):
-    return post_service.create_post_for_admin(db, admin, data)
+async def create_post(
+        data: PostCreate,
+        admin: CurrentAdmin,
+        db: DbSession,
+):
+    post = post_service.create_post_for_admin(db, admin, data)
+
+    tag_name = post.tag.name if post.tag else "Без тега"
+
+    await publish_new_post_event(post.title, tag_name)
+
+    return post
 
 
 @router.patch("/{post_id}", response_model=PostRead)
