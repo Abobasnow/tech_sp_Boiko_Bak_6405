@@ -17,5 +17,5 @@ message RecommendationResponse {
 }
 
 service RecommendationService {
-    rpc GetRecommendations (RecommendationRequest) returns (RecommendationResponse);
+    rpc GetRecommendations (RecommendationRequest) returns (stream Article);
 }

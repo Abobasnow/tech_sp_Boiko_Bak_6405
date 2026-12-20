@@ -4,9 +4,22 @@ import aio_pika
 import orjson
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from typing import List
+import os
+from pathlib import Path
+from urllib.parse import quote_plus
 
 app = FastAPI()
 
+def get_rabbitmq_url() -> str:
+    file_path = os.getenv("RABBITMQ_PASSWORD_FILE")
+    if file_path and Path(file_path).is_file():
+        password = Path(file_path).read_text(encoding="utf-8").strip()
+    else:
+        password = os.getenv("RABBITMQ_PASSWORD", "guest")
+
+    user = os.getenv("RABBITMQ_USER", "sno_mq")
+    host = os.getenv("RABBITMQ_HOST", "rabbitmq")
+    return f"amqp://{user}:{quote_plus(password)}@{host}/"
 
 class ConnectionManager:
     def __init__(self):
@@ -52,7 +65,7 @@ async def consume_rabbitmq():
     while True:
         try:
             print("[RabbitMQ] Пытаемся подключиться...", flush=True)
-            connection = await aio_pika.connect_robust("amqp://guest:guest@rabbitmq/")
+            connection = await aio_pika.connect_robust(get_rabbitmq_url())
             print("[RabbitMQ] Успешно подключились!", flush=True)
             break
         except Exception as e:

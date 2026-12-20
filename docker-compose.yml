@@ -2,17 +2,20 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: sno
-      POSTGRES_PASSWORD: sno_pass
-      POSTGRES_DB: sno_db
+      POSTGRES_USER: ${POSTGRES_USER:-sno}
+      POSTGRES_DB: ${POSTGRES_DB:-sno_db}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_EXTERNAL_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sno -d sno_db"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       retries: 10
+    restart: unless-stopped
 
   api:
     build: .
@@ -22,52 +25,123 @@ services:
       grpc_service:
         condition: service_started
       rabbitmq:
-        condition: service_started
+        condition: service_healthy
+    restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg2://sno:sno_pass@db:5432/sno_db
-      SECRET_KEY: dev-secret-key-change-me-in-production
-      JWT_ALGORITHM: HS256
-      ACCESS_TOKEN_EXPIRE_MINUTES: "120"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-sno}
+      DB_NAME: ${POSTGRES_DB:-sno_db}
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      SECRET_KEY_FILE: /run/secrets/jwt_secret
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-120}
       GRPC_HOST: grpc_service
-      GRPC_PORT: "50051"
-    expose:
-      - "8000"
-    ports:
-      - "8000:8000"
+      GRPC_PORT: ${GRPC_PORT:-50051}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+    secrets:
+      - db_password
+      - jwt_secret
+      - rabbitmq_password
+    #ports:
+      #- "${API_EXTERNAL_PORT:-8000}:8000"
+  api_2:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      grpc_service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-sno}
+      DB_NAME: ${POSTGRES_DB:-sno_db}
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      SECRET_KEY_FILE: /run/secrets/jwt_secret
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-120}
+      GRPC_HOST: grpc_service
+      GRPC_PORT: ${GRPC_PORT:-50051}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+    secrets:
+      - db_password
+      - jwt_secret
+      - rabbitmq_password
 
   rabbitmq:
     image: rabbitmq:3-management
     platform: linux/amd64
     ports:
-      - "5672:5672"   # Порт для подключения кодов (Python)
-      - "15672:15672" # Веб-интерфейс для админа RabbitMQ
-    environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      - "${RABBITMQ_EXTERNAL_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    secrets:
+      - source: rabbitmq_conf
+        target: /etc/rabbitmq/conf.d/20-secrets.conf
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
 
   notification_service:
     build: ./notification_service
     depends_on:
-      - rabbitmq
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+    secrets:
+      - rabbitmq_password
     ports:
-      - "8001:8001" # Порт для WebSocket подключений
+      - "${WS_EXTERNAL_PORT:-8001}:8001"
+    restart: unless-stopped
 
   grpc_service:
     build: ./grpc_service
     container_name: sno_grpc
+    environment:
+      GRPC_PORT: ${GRPC_PORT:-50051}
     restart: unless-stopped
 
   nginx:
     image: nginx:1.27
     depends_on:
       - api
+      - api_2
     ports:
-      - "80:80"
+      - "${NGINX_EXTERNAL_PORT:-80}:80"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./static:/usr/share/nginx/html/static:ro
       - ./static/index.html:/usr/share/nginx/html/index.html:ro
-
+    restart: unless-stopped
 
 volumes:
   pgdata:
+  rabbitmq_data:
+
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt
+  jwt_secret:
+    file: ./secrets/jwt_secret.txt
+  rabbitmq_password:
+    file: ./secrets/rabbitmq_password.txt
+  rabbitmq_conf:
+    file: ./secrets/rabbitmq.conf

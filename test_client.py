@@ -3,7 +3,6 @@ import websockets
 import json
 import socket
 
-socket.create_connection()
 
 
 async def main():
